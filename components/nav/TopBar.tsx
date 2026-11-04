@@ -1,8 +1,9 @@
 'use client'
 
-/* The bar at the top of every main screen: the wordmark on the left, the
-   screen's icon buttons on the right (or a search field in their place). */
-export default function TopBar({ children, replace }: { children?: React.ReactNode; replace?: React.ReactNode }) {
+/* The bar at the top of every main screen: the screen's name on the left
+   (never the app's name, D-182), its icon buttons on the right (or a search
+   field in their place). */
+export default function TopBar({ title, meta, children, replace }: { title: string; meta?: string; children?: React.ReactNode; replace?: React.ReactNode }) {
   return (
     <header className="flex-shrink-0 flex items-center justify-between select-none"
       style={{
@@ -12,20 +13,14 @@ export default function TopBar({ children, replace }: { children?: React.ReactNo
       }}>
       {replace ?? (
         <>
-          <WordMark />
+          <div className="flex items-baseline min-w-0" style={{ gap: 10 }}>
+            <h1 className="font-black truncate" style={{ fontSize: 24, margin: 0, lineHeight: 1.1, letterSpacing: '-0.01em' }}>{title}</h1>
+            {meta && <span className="tabular-nums font-semibold flex-shrink-0" style={{ fontSize: 13, color: 'var(--text-muted)' }}>{meta}</span>}
+          </div>
           <div className="flex items-center" style={{ gap: 8 }}>{children}</div>
         </>
       )}
     </header>
-  )
-}
-
-export function WordMark({ size = 20 }: { size?: number }) {
-  return (
-    <span className="font-black select-none" style={{ fontSize: size, letterSpacing: '-0.01em', lineHeight: 1 }}>
-      <span style={{ color: 'var(--text)' }}>Rosca</span>
-      <span className="gradient-text">TV</span>
-    </span>
   )
 }
 

@@ -2,7 +2,6 @@
 import { useState } from 'react'
 import { api, ApiError } from '@/lib/api'
 import { getT, type Lang } from '@/lib/i18n'
-import { WordMark } from '../nav/TopBar'
 
 /** Sign in, or create an account (it works straight away). */
 export default function Login({ lang, onSignedIn }: { lang: Lang; onSignedIn: () => void }) {
@@ -47,8 +46,7 @@ export default function Login({ lang, onSignedIn }: { lang: Lang; onSignedIn: ()
     <div className="flex items-center justify-center overflow-y-auto px-5"
       style={{ height: '100%', background: 'var(--bg)', paddingTop: 'max(24px, env(safe-area-inset-top))', paddingBottom: 24 }}>
       <form onSubmit={submit} className="w-full rounded-3xl glass p-6" style={{ maxWidth: 380 }}>
-        <div className="flex justify-center"><WordMark size={30} /></div>
-        <p className="text-center font-bold text-white" style={{ marginTop: 14, fontSize: 18 }}>{signup ? t.createTitle : t.signIn}</p>
+        <h1 className="text-center font-black text-white" style={{ margin: 0, fontSize: 24 }}>{signup ? t.createTitle : t.signIn}</h1>
         <p className="text-center" style={{ marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }}>{signup ? t.createSub : t.signInTitle}</p>
 
         <div className="flex flex-col gap-3" style={{ marginTop: 22 }}>

@@ -59,7 +59,7 @@ export default function LibraryScreen({ type }: Props) {
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar replace={searchOpen ? (
+      <TopBar title={TYPE_LABEL[type]} meta={t.library.itemCount(all.length)} replace={searchOpen ? (
         <div className="flex items-center flex-1 min-w-0" style={{ gap: 8 }}>
           <input ref={searchRef} type="search" value={libSearch}
             onChange={e => setLibSearch(e.target.value)}
@@ -80,11 +80,6 @@ export default function LibraryScreen({ type }: Props) {
 
       <div className="flex-1 overflow-y-auto">
         <div className="flex flex-col" style={{ padding: '16px 16px 4px', gap: 12 }}>
-          <div className="flex items-baseline" style={{ gap: 10 }}>
-            <h1 className="font-black" style={{ fontSize: 24, margin: 0 }}>{TYPE_LABEL[type]}</h1>
-            <span className="tabular-nums font-semibold" style={{ fontSize: 13, color: 'var(--text-muted)' }}>{t.library.itemCount(all.length)}</span>
-          </div>
-
           {/* Sort — opens under the title */}
           {sortOpen && (
             <div className="flex flex-col animate-fade-in" style={{ gap: 6 }} role="group" aria-label={t.library.sortOptionsAria}>

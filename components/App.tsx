@@ -19,7 +19,7 @@ export default function App() {
   return (
     <div className="flex flex-col w-full overflow-hidden relative" style={{ height:'100%', background:'var(--bg)' }}>
       {!isLibrary && (
-        <TopBar>
+        <TopBar title={t.nav[tab]}>
           {tab !== 'search' && (
             <IconButton label={t.nav.search} onClick={() => setTab('search')}><SearchIcon /></IconButton>
           )}
