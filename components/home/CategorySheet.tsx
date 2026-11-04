@@ -20,8 +20,8 @@ export default function CategorySheet({ title, items, onSelect, onClose }: Props
       onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) onClose(); downOnBackdrop.current = false }}
       role="dialog" aria-modal="true" aria-label={title}>
 
-      <div className="w-full overflow-y-auto animate-slide-up mx-auto"
-        style={{ maxWidth: 430, background: 'var(--sheet-bg)', borderRadius: '26px 26px 0 0', maxHeight: '88dvh', paddingBottom: 'calc(env(safe-area-inset-bottom,0px) + 16px)', boxShadow: 'var(--shadow-overlay)', borderTop: '1px solid var(--border-dim)' }}
+      <div className="w-full overflow-y-auto animate-slide-up mx-auto relative"
+        style={{ maxWidth: 430, overflowX: 'hidden', overscrollBehavior: 'none', background: 'var(--sheet-bg)', borderRadius: '26px 26px 0 0', maxHeight: '88dvh', paddingBottom: 'calc(env(safe-area-inset-bottom,0px) + 16px)', boxShadow: 'var(--shadow-overlay)', borderTop: '1px solid var(--border-dim)' }}
         onClick={e => e.stopPropagation()}>
 
         <div className="flex items-center justify-between" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--sheet-bg)', padding: '14px 16px 12px' }}>

@@ -19,7 +19,6 @@ import Rail from '@/components/home/Rail'
 type LocalItem = LibraryItem & { _isNew?: boolean }
 type TabId = 'summary' | 'episodes'
 
-const SAVE_DELAY = 400
 const EP_PAGE = 40
 
 const STATUS_SEG: Record<Status, { dot: string; bg: string; text: string; border: string }> = {
@@ -205,75 +204,85 @@ export default function BottomSheet() {
   const [recommendations, setRecommendations] = useState<TMDBResult[]>([])
   const [loadingRecs, setLoadingRecs] = useState(false)
   const [showAllRecs, setShowAllRecs] = useState(false)
+  const [isDirty, setIsDirty] = useState(false)
+  const [showDirty, setShowDirty] = useState(false)
 
   const localRef = useRef<LocalItem | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>()
-  const pendingSave = useRef<LibraryItem | null>(null)
   const touchStart = useRef<{ x: number; y: number; top: number } | null>(null)
   // A tap on the dark backdrop closes the sheet. A drag that starts inside
   // (e.g. swiping a row) and ends outside also produces a click on the
   // backdrop, so it only counts when the press started there too.
   const downOnBackdrop = useRef(false)
-  // The id just added from this sheet: the store updates a moment later, and
-  // a slider drag must not add the same title twice in between.
-  const addedId = useRef<number | null>(null)
-  const isInLibrary = (id: number) => Boolean(useStore.getState().library[id]) || addedId.current === id
-
-  /* ── Saving: every change is saved on its own, shortly after it's made ── */
-  const flushSave = useCallback(() => {
-    clearTimeout(saveTimer.current)
-    const item = pendingSave.current
-    pendingSave.current = null
-    if (item) void useStore.getState().upsertItem(item)
-  }, [])
+  // Mirrors isDirty for handlers created in earlier renders.
+  const dirtyRef = useRef(false)
+  // What to do once the unsaved-changes question is answered (close, or open another title).
+  const pendingLeave = useRef<(() => void) | null>(null)
 
   const setItem = useCallback((next: LocalItem) => {
     localRef.current = next
     setLocalItem(next)
   }, [])
 
-  /** Apply a personal change. Saved right away when the title is in the
-      library; a title not in it yet is added first, with Deshacer. */
+  const setDirty = useCallback((v: boolean) => {
+    dirtyRef.current = v
+    setIsDirty(v)
+  }, [])
+
+  /* ── Saving: changes stay on screen until Guardar (or "Guardar y salir"). ── */
   const commit = useCallback((patch: (i: LocalItem) => LocalItem) => {
     const cur = localRef.current
     if (!cur) return
-    const next = patch(cur)
-    setItem(next)
-    if (!isInLibrary(next.id)) {
-      addNow(next)
-      return
+    setItem(patch(cur))
+    setDirty(true)
+  }, [setItem, setDirty])
+
+  /** Writes the title as it is on screen; adds it when it isn't in the library yet. */
+  const save = useCallback(async () => {
+    const cur = localRef.current
+    if (!cur) return
+    const wasIn = Boolean(useStore.getState().library[cur.id])
+    const toSave = withoutNew(cur)
+    setItem(toSave)
+    await useStore.getState().upsertItem({ ...toSave, updatedAt: Date.now() })
+    setDirty(false)
+    useStore.getState().showToast(wasIn ? t.sheet.savedToLibrary : t.sheet.addedToLibrary)
+  }, [setItem, setDirty, t])
+
+  /** Leave the title (close, or open another one): asks first when there are unsaved changes. */
+  const requestLeave = useCallback((leave?: () => void) => {
+    const go = leave ?? (() => useStore.getState().closeSheet())
+    if (dirtyRef.current) {
+      pendingLeave.current = go
+      setShowDirty(true)
+    } else {
+      go()
     }
-    pendingSave.current = withoutNew(next)
-    clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(flushSave, SAVE_DELAY)
-  }, [flushSave, setItem, t])
+  }, [])
+  const close = useCallback(() => requestLeave(), [requestLeave])
 
-  /** Adds the title as it is now, with Deshacer. */
-  const addNow = (cur: LocalItem) => {
-    const toAdd = withoutNew(cur)
-    addedId.current = toAdd.id
-    setItem(toAdd)
-    void useStore.getState().upsertItem(toAdd)
-    useStore.getState().showToast(t.sheet.addedToLibrary, {
-      action: { label: t.sheet.undo, run: () => {
-        addedId.current = null
-        clearTimeout(saveTimer.current); pendingSave.current = null
-        void useStore.getState().removeItem(toAdd.id)
-        setItem({ ...(localRef.current ?? toAdd), _isNew: true })
-      } },
-    })
+  const dirtySaveAndLeave = async () => {
+    await save()
+    setShowDirty(false)
+    const go = pendingLeave.current; pendingLeave.current = null
+    go?.()
   }
-
-  const close = useCallback(() => { flushSave(); closeSheet() }, [flushSave, closeSheet])
+  const dirtyDiscard = () => {
+    setDirty(false)
+    setShowDirty(false)
+    const go = pendingLeave.current; pendingLeave.current = null
+    go?.()
+  }
+  const dirtyCancel = () => { setShowDirty(false); pendingLeave.current = null }
 
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && sheet && !showAllRecs) close() }
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !sheet || showAllRecs) return
+      if (showDirty) { setShowDirty(false); pendingLeave.current = null } else close()
+    }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [sheet, close, showAllRecs])
-
-  useEffect(() => () => flushSave(), [flushSave])
+  }, [sheet, close, showAllRecs, showDirty])
 
   /* ── Load a title when the sheet opens (only then: saving must not reload it) ── */
   useEffect(() => {
@@ -295,7 +304,7 @@ export default function BottomSheet() {
           status: null, seasonData: {}, addedAt: Date.now(), _isNew: true,
         }
     setItem(scaffold)
-    addedId.current = null
+    setDirty(false); setShowDirty(false); pendingLeave.current = null
     setTv(null)
     setActiveTab(result.media_type === 'tv' && existing?.status === 'watching' ? 'episodes' : 'summary')
     setShowAllRecs(false)
@@ -384,18 +393,16 @@ export default function BottomSheet() {
       return { ...s, episodes: eps }
     })
   }
-  const addToLibrary = () => { if (localRef.current) addNow(localRef.current) }
   const removeFromLibrary = () => {
     const cur = localRef.current
     if (!cur) return
-    clearTimeout(saveTimer.current); pendingSave.current = null
-    addedId.current = null
     const saved = withoutNew(cur)
     void removeItem(cur.id)
     setItem({ ...cur, _isNew: true })
+    setDirty(false)
     showToast(t.sheet.removedFromLibrary, { action: { label: t.sheet.undo, run: () => { void useStore.getState().upsertItem(saved); setItem(saved) } } })
   }
-  const openRecommendation = (r: TMDBResult) => { flushSave(); openSheet(r, library[r.id] ?? null) }
+  const openRecommendation = (r: TMDBResult) => requestLeave(() => openSheet(r, library[r.id] ?? null))
 
   if (!sheet || !localItem) return null
 
@@ -412,27 +419,31 @@ export default function BottomSheet() {
   const seriesLabel = tv ? t.sheet.seriesStatus[tv.status] : ''
 
   return (
-    <div className="absolute inset-0 z-50 animate-fade-in" style={{ background: 'rgba(0,0,0,0.55)' }}
-      role="dialog" aria-modal="true" aria-label={t.sheet.detailsFor(localItem.title)}>
-      <div ref={scrollRef} className="h-full overflow-y-auto" style={{ overscrollBehavior: 'contain' }}
-        onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
-        onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) close(); downOnBackdrop.current = false }}
-        onTouchStart={e => { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, top: scrollRef.current?.scrollTop ?? 0 } }}
-        onTouchEnd={e => {
-          const s = touchStart.current
-          touchStart.current = null
-          if (!s || s.top > 0) return
-          const dy = e.changedTouches[0].clientY - s.y
-          const dx = e.changedTouches[0].clientX - s.x
-          // A clearly deliberate downward swipe from the top: 220px and 3x more
-          // vertical than horizontal (tuned with Moe, 2026-09-30).
-          if (dy > 220 && dy > Math.abs(dx) * 3) close()
-        }}>
-        <div className="animate-slide-up flex flex-col mx-auto"
-          style={{ maxWidth: 430, marginTop: 'calc(env(safe-area-inset-top,0px) + 26px)', minHeight: 'calc(100% - env(safe-area-inset-top,0px) - 26px)',
-            background: 'var(--sheet-bg)', borderRadius: '26px 26px 0 0', borderTop: '1px solid var(--border-dim)', boxShadow: 'var(--shadow-overlay)',
-            padding: '10px 16px calc(env(safe-area-inset-bottom,0px) + 90px)', gap: 14 }}
-          onClick={e => e.stopPropagation()}>
+    <div className="absolute inset-0 z-50 animate-fade-in" style={{ background: 'rgba(0,0,0,0.55)', overflow: 'hidden', touchAction: 'none' }}
+      role="dialog" aria-modal="true" aria-label={t.sheet.detailsFor(localItem.title)}
+      onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) close(); downOnBackdrop.current = false }}>
+      {/* The panel is pinned in place: it never moves or bounces as a whole;
+          only its contents scroll (up and down, never sideways). */}
+      <div className="animate-slide-up flex flex-col"
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 'calc(env(safe-area-inset-top,0px) + 26px)',
+          maxWidth: 430, marginInline: 'auto', overflow: 'hidden',
+          background: 'var(--sheet-bg)', borderRadius: '26px 26px 0 0', borderTop: '1px solid var(--border-dim)', boxShadow: 'var(--shadow-overlay)' }}
+        onClick={e => e.stopPropagation()}>
+        <div ref={scrollRef} className="flex-1 flex flex-col min-h-0"
+          style={{ position: 'relative', overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'none',
+            padding: '10px 16px 20px', gap: 14 }}
+          onTouchStart={e => { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, top: scrollRef.current?.scrollTop ?? 0 } }}
+          onTouchEnd={e => {
+            const s = touchStart.current
+            touchStart.current = null
+            if (!s || s.top > 0) return
+            const dy = e.changedTouches[0].clientY - s.y
+            const dx = e.changedTouches[0].clientX - s.x
+            // A clearly deliberate downward swipe from the top: 220px and 3x more
+            // vertical than horizontal (tuned with Moe, 2026-09-30).
+            if (dy > 220 && dy > Math.abs(dx) * 3) close()
+          }}>
           <div className="self-center rounded-full" style={{ width: 40, height: 4, background: 'var(--surface-4)' }} aria-hidden="true" />
 
           {/* ── Header ── */}
@@ -487,9 +498,8 @@ export default function BottomSheet() {
             </button>
           </div>
 
-          {/* ── My status (in the library) or add it ── */}
-          {inLibrary ? (
-            <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 14, background: 'var(--surface)', border: '1px solid var(--border-dim)' }}
+          {/* ── My status ── */}
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, padding: 4, borderRadius: 14, background: 'var(--surface)', border: '1px solid var(--border-dim)' }}
               role="radiogroup" aria-label={t.sheet.statusAria}>
               {(['pending', 'watching', 'watched'] as Status[]).map(s => {
                 const on = localItem.status === s
@@ -505,12 +515,6 @@ export default function BottomSheet() {
                 )
               })}
             </div>
-          ) : (
-            <button onClick={addToLibrary} className="rounded-[14px] font-extrabold transition-opacity active:opacity-80"
-              style={{ minHeight: 50, background: 'var(--accent-grad)', color: '#1A1030', fontSize: 15, boxShadow: 'var(--glow-accent)' }}>
-              {t.sheet.addToLibrary}
-            </button>
-          )}
 
           {/* ── Tabs ── */}
           {isTV && (
@@ -657,7 +661,47 @@ export default function BottomSheet() {
             </div>
           )}
         </div>
+
+        {/* ── Save bar: always visible at the bottom of the window ── */}
+        <div className="flex-shrink-0" style={{ padding: '12px 16px calc(env(safe-area-inset-bottom,0px) + 12px)', borderTop: '1px solid var(--border-dim)', background: 'var(--sheet-bg)' }}>
+          <button onClick={() => { void save().then(() => useStore.getState().closeSheet()) }}
+            className="w-full rounded-[14px] font-extrabold transition-opacity active:opacity-80"
+            style={{ minHeight: 50, fontSize: 15, background: 'var(--accent-grad)', color: '#1A1030', boxShadow: isDirty ? 'var(--glow-accent-lg)' : 'none' }}>
+            {!inLibrary ? t.sheet.addToLibrary : isDirty ? t.sheet.saveChanges : t.sheet.save}
+          </button>
+        </div>
       </div>
+
+      {/* ── Unsaved changes ── */}
+      {showDirty && (
+        <div className="absolute inset-0 flex items-center justify-center animate-fade-in" style={{ zIndex: 60, background: 'rgba(0,0,0,0.72)', padding: '0 24px' }}
+          role="alertdialog" aria-modal="true" aria-labelledby="dirty-title" aria-describedby="dirty-body"
+          onClick={e => e.stopPropagation()}>
+          <div className="w-full flex flex-col" style={{ maxWidth: 360, gap: 16, padding: 24, borderRadius: 24, background: 'var(--surface-2)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-overlay)' }}>
+            <div className="flex flex-col" style={{ gap: 6 }}>
+              <h3 id="dirty-title" className="font-black" style={{ fontSize: 18, margin: 0 }}>{t.sheet.saveChangesTitle}</h3>
+              <p id="dirty-body" style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>{t.sheet.saveChangesBody}</p>
+            </div>
+            <div className="flex flex-col" style={{ gap: 8 }}>
+              <button onClick={() => { void dirtySaveAndLeave() }} autoFocus
+                className="w-full rounded-[14px] font-extrabold transition-opacity active:opacity-80"
+                style={{ minHeight: 48, fontSize: 15, background: 'var(--accent-grad)', color: '#1A1030', boxShadow: 'var(--glow-accent)' }}>
+                {t.sheet.saveAndExit}
+              </button>
+              <button onClick={dirtyDiscard}
+                className="w-full rounded-[14px] font-bold transition-opacity active:opacity-75"
+                style={{ minHeight: 48, fontSize: 15, color: '#FCA5A5', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.45)' }}>
+                {t.sheet.discardChanges}
+              </button>
+              <button onClick={dirtyCancel}
+                className="w-full rounded-[14px] font-semibold transition-opacity active:opacity-75"
+                style={{ minHeight: 48, fontSize: 15, color: 'var(--text-2)', background: 'var(--surface-3)', border: '1px solid var(--border-dim)' }}>
+                {t.sheet.cancelKeepEditing}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showAllRecs && (
         <CategorySheet title={t.sheet.moreLikeThis} items={recommendations}

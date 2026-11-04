@@ -203,7 +203,7 @@ input[type="file"] { display: none; }
 .rate-range:focus-visible { outline: 2px solid rgba(59,130,246,0.7); outline-offset: 4px; border-radius: 8px; }
 
 /* ── Horizontal rows on Home (swipe on touch, drag or wheel with a mouse) ── */
-.rail { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 16px 8px; scroll-padding-inline: 16px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.rail { position: relative; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 16px 8px; scroll-padding-inline: 16px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .rail > * { scroll-snap-align: start; flex: 0 0 auto; }
 .rail.dragging { scroll-snap-type: none; cursor: grabbing; }
 
