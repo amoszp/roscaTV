@@ -149,3 +149,23 @@ export function itemAsResult(item: { id: number; mediaType: 'movie' | 'tv'; titl
     vote_average: parseFloat(item.tmdbRating) || 0,
   }
 }
+
+/* Genre names (TMDB ids → names) in the app's language, fetched once per
+   kind and language. Movies and series use different lists. */
+// TMDB leaves these series genres in English even when asked for Spanish.
+const TV_GENRES_ES: Record<number, string> = {
+  10759: 'Acción y aventura', 10762: 'Infantil', 10763: 'Noticias', 10764: 'Reality',
+  10765: 'Ciencia ficción y fantasía', 10766: 'Telenovela', 10767: 'Entrevistas', 10768: 'Bélica y política',
+}
+const genreCache = new Map<string, Promise<Record<number, string>>>()
+export function getGenres(kind: 'movie' | 'tv', lang: 'en' | 'es'): Promise<Record<number, string>> {
+  const key = `${kind}:${lang}`
+  let p = genreCache.get(key)
+  if (!p) {
+    p = apiFetch<{ genres: { id: number; name: string }[] }>(`/genre/${kind}/list?language=${lang === 'es' ? 'es-ES' : 'en-US'}`)
+      .then(d => ({ ...Object.fromEntries((d.genres || []).map(g => [g.id, g.name])), ...(lang === 'es' && kind === 'tv' ? TV_GENRES_ES : {}) }))
+      .catch(() => { genreCache.delete(key); return {} })
+    genreCache.set(key, p)
+  }
+  return p
+}

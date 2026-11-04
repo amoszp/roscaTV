@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import Image from 'next/image'
 import { useStore } from '@/lib/store'
-import type { LibraryItem, SeasonRating, TMDBResult } from '@/lib/types'
-import { getTVDetails, getRecommendations, getTitle, posterUrl, itemAsResult } from '@/lib/tmdb'
+import type { LibraryItem, LibraryType, SeasonRating, TMDBResult } from '@/lib/types'
+import { getTVDetails, getRecommendations, getTitle, posterUrl, itemAsResult, getLibraryType, ANIME_GENRE_ID } from '@/lib/tmdb'
 import { nextToWatch, shortDate } from '@/lib/progress'
 import { useT } from '@/lib/i18n'
 import PosterCard from '@/components/home/PosterCard'
@@ -12,6 +12,8 @@ import Rail from '@/components/home/Rail'
 
 const RAIL_TILE = 112
 const INTEREST_RAIL = 10
+// Same order as the tabs in the bottom bar.
+const CATEGORIES: LibraryType[] = ['series', 'anime', 'movies']
 
 function SectionHead({ label, dot, action }: { label: string; dot: string; action?: React.ReactNode }) {
   return (
@@ -56,7 +58,7 @@ export default function HomeScreen() {
   const [nextUp, setNextUp] = useState<Record<number, string>>({})
   const [interestPool, setInterestPool] = useState<TMDBResult[]>([])
   const [loadingInterests, setLoadingInterests] = useState(true)
-  const [showAllInterests, setShowAllInterests] = useState(false)
+  const [openCategory, setOpenCategory] = useState<LibraryType | null>(null)
 
   const all = useMemo(() => Object.values(library), [library])
 
@@ -137,6 +139,12 @@ export default function HomeScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interestSources.map(i => i.id).join(',')])
 
+  const interestsByType = useMemo(() => {
+    const buckets: Record<LibraryType, TMDBResult[]> = { series: [], anime: [], movies: [] }
+    for (const r of interestPool) buckets[getLibraryType(r)].push(r)
+    return buckets
+  }, [interestPool])
+
   const openItem = useCallback((item: LibraryItem) => openSheet(itemAsResult(item), item), [openSheet])
   const openRecommendation = useCallback((r: TMDBResult) => openSheet(r, library[r.id] ?? null), [openSheet, library])
 
@@ -185,40 +193,56 @@ export default function HomeScreen() {
                 </div>}
         </section>
 
-        {/* Según tus intereses */}
-        <section className="flex flex-col" style={{ gap: 10 }}>
-          <SectionHead label={t.home.interests} dot="#A78BFA" action={interestPool.length > INTEREST_RAIL ? (
-            <button onClick={() => setShowAllInterests(true)} className="font-bold"
-              style={{ fontSize: 13, color: 'var(--text-2)', minHeight: 32, padding: '6px 0' }}>
-              {t.home.seeAll(interestPool.length)}
-            </button>
-          ) : undefined} />
+        {/* Según tus intereses: one row per category, as before the redesign */}
+        <section className="flex flex-col" style={{ gap: 14 }}>
+          <SectionHead label={t.home.interests} dot="#A78BFA" />
           {loadingInterests
             ? <LoadingRow text={t.home.findingPicks} />
             : interestPool.length === 0
               ? <EmptySection text={t.home.emptyInterests} />
-              : <Rail label={t.home.railAria(t.home.interests)}>
-                  {interestPool.slice(0, INTEREST_RAIL).map(r => (
-                    <PosterCard key={r.id} width={RAIL_TILE} posterPath={r.poster_path ?? null} title={getTitle(r)}
-                      average={r.vote_average ? Math.round(r.vote_average * 10) / 10 : null}
-                      onPress={() => openRecommendation(r)} />
-                  ))}
-                  {interestPool.length > INTEREST_RAIL && (
-                    <button onClick={() => setShowAllInterests(true)} className="flex flex-col" style={{ width: RAIL_TILE }}>
-                      <span className="w-full rounded-[12px] flex items-center justify-center text-center font-extrabold"
-                        style={{ aspectRatio: '2 / 3', background: 'var(--surface-2)', border: '1px dashed var(--border)', color: 'var(--text-2)', fontSize: 14, lineHeight: 1.3, padding: 8 }}>
-                        {t.home.seeAll(interestPool.length)}
-                      </span>
-                    </button>
-                  )}
-                </Rail>}
+              : CATEGORIES.filter(cat => interestsByType[cat].length > 0).map(cat => {
+                  const items = interestsByType[cat]
+                  const more = items.length > INTEREST_RAIL
+                  return (
+                    <div key={cat} className="flex flex-col" style={{ gap: 8 }}>
+                      <div className="flex items-baseline justify-between" style={{ padding: '0 16px' }}>
+                        <h3 className="font-bold" style={{ fontSize: 14, margin: 0, color: 'var(--text-2)' }}>{t.type[cat]}</h3>
+                        {more && (
+                          <button onClick={() => setOpenCategory(cat)} className="font-bold"
+                            style={{ fontSize: 13, color: 'var(--text-2)', minHeight: 32, padding: '6px 0' }}
+                            aria-label={t.home.seeAllIn(items.length, t.type[cat])}>
+                            {t.home.seeAll(items.length)}
+                          </button>
+                        )}
+                      </div>
+                      <Rail label={t.home.railAria(t.home.interestsIn(t.type[cat]))}>
+                        {items.slice(0, INTEREST_RAIL).map(r => (
+                          <PosterCard key={r.id} width={RAIL_TILE} posterPath={r.poster_path ?? null} title={getTitle(r)}
+                            average={r.vote_average ? Math.round(r.vote_average * 10) / 10 : null}
+                            onPress={() => openRecommendation(r)} />
+                        ))}
+                        {more && (
+                          <button onClick={() => setOpenCategory(cat)} className="flex flex-col" style={{ width: RAIL_TILE }}
+                            aria-label={t.home.seeAllIn(items.length, t.type[cat])}>
+                            <span className="w-full rounded-[12px] flex items-center justify-center text-center font-extrabold"
+                              style={{ aspectRatio: '2 / 3', background: 'var(--surface-2)', border: '1px dashed var(--border)', color: 'var(--text-2)', fontSize: 14, lineHeight: 1.3, padding: 8 }}>
+                              {t.home.seeAll(items.length)}
+                            </span>
+                          </button>
+                        )}
+                      </Rail>
+                    </div>
+                  )
+                })}
         </section>
       </div>
 
-      {showAllInterests && (
-        <CategorySheet title={t.home.interests} items={interestPool}
-          onClose={() => setShowAllInterests(false)}
-          onSelect={r => { setShowAllInterests(false); openRecommendation(r) }} />
+      {openCategory && (
+        <CategorySheet title={t.home.interestsIn(t.type[openCategory])} items={interestsByType[openCategory]}
+          genreKind={openCategory === 'movies' ? 'movie' : 'tv'}
+          hideGenres={openCategory === 'anime' ? [ANIME_GENRE_ID] : []}
+          onClose={() => setOpenCategory(null)}
+          onSelect={r => { setOpenCategory(null); openRecommendation(r) }} />
       )}
     </div>
   )

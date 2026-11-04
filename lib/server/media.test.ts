@@ -15,11 +15,13 @@ test('the TMDB requests the app makes are let through', () => {
     assert.ok(tmdbUpstream(`tv/31910/${sub}`, q('')), sub)
   }
   assert.ok(tmdbUpstream('configuration', q('')))
+  assert.equal(tmdbUpstream('genre/tv/list', q('language=es-ES')), 'https://api.themoviedb.org/3/genre/tv/list?language=es-ES')
+  assert.ok(tmdbUpstream('genre/movie/list', q('language=en-US')))
 })
 
 test('anything else is refused (no open relay)', () => {
   for (const p of ['account', 'authentication/token/new', 'tv/31910/account_states', 'movie/603/rating',
-    'search/person', '../3/account', 'tv/abc', 'tv/1/season/1', 'list/1', '']) {
+    'search/person', '../3/account', 'tv/abc', 'tv/1/season/1', 'list/1', 'genre/person/list', 'genre/tv', '']) {
     assert.equal(tmdbUpstream(p, q('')), null, p)
   }
   assert.equal(tmdbUpstream('search/multi', q('query=x&api_key=steal')), null)

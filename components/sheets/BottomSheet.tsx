@@ -353,7 +353,35 @@ export default function BottomSheet() {
   }, [sheet])
 
   /* ── Actions ── */
-  const setStatus = (s: Status) => commit(i => ({ ...i, status: i.status === s ? null : s }))
+  /** Every episode of every aired season, marked watched (seasons not out yet stay as they are). */
+  const unwatchedAired = (i: LocalItem, seasons: TMDBSeason[]) =>
+    seasons.some(se => !isUnaired(se) && watchedCount(i.seasonData?.[String(se.season_number)]) < se.episode_count)
+  const markAllAired = (seasons: TMDBSeason[]) => commit(i => {
+    const all = { ...(i.seasonData ?? {}) }
+    for (const se of seasons) {
+      if (isUnaired(se)) continue
+      const old = all[String(se.season_number)] ?? { episodes: {} }
+      const eps = { ...old.episodes }
+      for (let e = 1; e <= se.episode_count; e++) eps[String(e)] = true
+      all[String(se.season_number)] = { ...old, episodes: eps }
+    }
+    return { ...i, seasonData: all }
+  })
+  /** Choosing "Vista" on a series also marks every aired episode (saved with Guardar like any change). */
+  const setStatus = (s: Status) => {
+    const toWatched = s === 'watched' && localRef.current?.status !== 'watched'
+    commit(i => ({ ...i, status: i.status === s ? null : s }))
+    if (!toWatched || sheet?.result.media_type !== 'tv') return
+    const id = localRef.current?.id
+    const apply = (d: TVDetails | null) => {
+      const cur = localRef.current
+      if (!d || !cur || cur.id !== id || cur.status !== 'watched' || !unwatchedAired(cur, d.seasons)) return
+      markAllAired(d.seasons)
+      showToast(t.sheet.allEpisodesMarked)
+    }
+    if (tv) apply(tv)
+    else if (id) void getTVDetails(id).then(apply)
+  }
   const setRating = (v: number) => commit(i => ({ ...i, userRating: v }))
   const clearRating = () => {
     const old = localRef.current?.userRating

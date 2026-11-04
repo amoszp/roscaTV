@@ -12,6 +12,7 @@ const TMDB_PATHS = [
   /^configuration$/,
   /^(movie|tv)\/\d{1,9}$/,
   /^(movie|tv)\/\d{1,9}\/(watch\/providers|recommendations|external_ids)$/,
+  /^genre\/(movie|tv)\/list$/,
 ]
 const TMDB_PARAMS = new Set(['query', 'include_adult', 'page', 'language'])
 
