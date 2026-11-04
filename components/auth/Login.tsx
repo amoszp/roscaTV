@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { api, ApiError } from '@/lib/api'
 import { getT, type Lang } from '@/lib/i18n'
-import { WordMark } from '../App'
+import { WordMark } from '../nav/TopBar'
 
 /** Sign in, or create an account (it works straight away). */
 export default function Login({ lang, onSignedIn }: { lang: Lang; onSignedIn: () => void }) {

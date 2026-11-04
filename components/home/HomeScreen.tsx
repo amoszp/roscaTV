@@ -1,24 +1,25 @@
 'use client'
 import { useEffect, useMemo, useState, useCallback } from 'react'
+import Image from 'next/image'
 import { useStore } from '@/lib/store'
 import type { LibraryItem, SeasonRating, TMDBResult } from '@/lib/types'
-import { getTVNextEpisode, getRecommendations, getTitle, formatRating, getLibraryType } from '@/lib/tmdb'
+import { getTVDetails, getRecommendations, getTitle, posterUrl, itemAsResult } from '@/lib/tmdb'
+import { nextToWatch, shortDate } from '@/lib/progress'
 import { useT } from '@/lib/i18n'
 import PosterCard from '@/components/home/PosterCard'
 import CategorySheet from '@/components/home/CategorySheet'
+import Rail from '@/components/home/Rail'
 
-type LibraryTypeKey = 'series' | 'anime' | 'movies'
-const CATEGORY_ORDER: LibraryTypeKey[] = ['series', 'anime', 'movies']
+const RAIL_TILE = 112
+const INTEREST_RAIL = 10
 
-/* Section label — a colour-coded dot keeps Watching / Coming Soon / Interests
-   visually distinct at a glance, with an optional action (e.g. "All") on the right. */
-function SectionLabel({ label, accent, action }: { label: string; accent: string; action?: React.ReactNode }) {
+function SectionHead({ label, dot, action }: { label: string; dot: string; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between px-1">
-      <div className="flex items-center gap-2">
-        <span className="rounded-full flex-shrink-0" style={{ width: 6, height: 6, background: accent }} aria-hidden="true" />
-        <p className="font-black uppercase tracking-widest" style={{ fontSize: 11, color: 'var(--text-faint)' }}>{label}</p>
-      </div>
+    <div className="flex items-baseline justify-between" style={{ padding: '0 16px' }}>
+      <h2 className="flex items-center font-extrabold" style={{ fontSize: 16, gap: 8, margin: 0 }}>
+        <span className="rounded-full flex-shrink-0" style={{ width: 7, height: 7, background: dot }} aria-hidden="true" />
+        {label}
+      </h2>
       {action}
     </div>
   )
@@ -26,15 +27,17 @@ function SectionLabel({ label, accent, action }: { label: string; accent: string
 
 function EmptySection({ text }: { text: string }) {
   return (
-    <div className="rounded-3xl flex items-center justify-center text-center px-6" style={{ minHeight: 84, background: 'var(--surface-2)', border: '1px solid var(--border-dim)' }}>
-      <p style={{ fontSize: 12.5, color: 'var(--text-faint)', lineHeight: 1.6 }}>{text}</p>
+    <div style={{ padding: '0 16px' }}>
+      <div className="rounded-[14px] flex items-center justify-center text-center px-6" style={{ minHeight: 76, background: 'var(--surface-2)', border: '1px solid var(--border-dim)' }}>
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>{text}</p>
+      </div>
     </div>
   )
 }
 
 function LoadingRow({ text }: { text: string }) {
   return (
-    <div className="flex items-center gap-2 px-1" style={{ color: 'var(--text-faint)', fontSize: 12 }}>
+    <div className="flex items-center gap-2" style={{ padding: '0 16px', color: 'var(--text-muted)', fontSize: 13 }}>
       <span className="inline-block rounded-full" aria-hidden="true"
         style={{ width: 14, height: 14, border: '2px solid var(--border)', borderTopColor: 'var(--accent)', animation: 'spin 0.7s linear infinite' }} />
       {text}
@@ -42,84 +45,75 @@ function LoadingRow({ text }: { text: string }) {
   )
 }
 
-function formatAirDate(iso: string): string {
-  const d = new Date(iso + 'T00:00:00')
-  if (isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
 interface ArrivedEntry { item: LibraryItem; airDate: string; seasonNumber: number; episodeNumber: number }
 
 export default function HomeScreen() {
   const t = useT()
-  const CATEGORY_LABEL: Record<LibraryTypeKey, string> = { series: t.type.series, anime: t.type.anime, movies: t.type.movies }
-  const { library, openSheet } = useStore()
+  const { library, openSheet, settings } = useStore()
 
   const [arrived, setArrived] = useState<ArrivedEntry[]>([])
   const [loadingArrived, setLoadingArrived] = useState(true)
-  const [showAllWatching, setShowAllWatching] = useState(false)
+  const [nextUp, setNextUp] = useState<Record<number, string>>({})
   const [interestPool, setInterestPool] = useState<TMDBResult[]>([])
   const [loadingInterests, setLoadingInterests] = useState(true)
-  const [openCategory, setOpenCategory] = useState<LibraryTypeKey | null>(null)
+  const [showAllInterests, setShowAllInterests] = useState(false)
 
   const all = useMemo(() => Object.values(library), [library])
 
-  /* Watching — items in progress, most recently touched first */
-  const continueWatching = useMemo(() => {
-    return all
-      .filter(i => i.status === 'watching')
-      .sort((a, b) => (b.updatedAt ?? b.addedAt) - (a.updatedAt ?? a.addedAt))
-      .slice(0, 24)
-  }, [all])
-  const watchingVisible = showAllWatching ? continueWatching : continueWatching.slice(0, 4)
+  /* Viendo — in progress, most recently touched first. */
+  const continueWatching = useMemo(() => all
+    .filter(i => i.status === 'watching')
+    .sort((a, b) => (b.updatedAt ?? b.addedAt) - (a.updatedAt ?? a.addedAt))
+    .slice(0, 24), [all])
 
-  /* Coming Soon — series flagged "keep an eye on", currently watching, already
-     finished, or rated above 8 (item or any season), checked against TMDB's
-     next_episode_to_air. "Watching" and "watched" are included unconditionally
-     (no rating/flag required) — Moe wants anything in progress or finished to
-     surface a new episode automatically, and decide then whether to keep going.
-     TV-only: TMDB has no equivalent per-item signal for standalone movies/sagas. */
-  const watchCandidates = useMemo(() => {
-    return all.filter(i => {
-      if (i.mediaType !== 'tv') return false
-      if (i.keepWatching) return true
-      if (i.status === 'watching') return true
-      if (i.status === 'watched') return true
-      if ((i.userRating ?? 0) > 8) return true
-      const seasonData: Record<string, SeasonRating> = i.seasonData ?? {}
-      const seasonRatings = Object.values(seasonData).map(s => s.rating ?? 0)
-      return seasonRatings.some(r => r > 8)
-    })
-  }, [all])
+  /* The next episode to watch under each series in Viendo, from your
+     progress and TMDB's season list. */
+  const progressKey = continueWatching.filter(i => i.mediaType === 'tv').map(i => `${i.id}:${i.updatedAt ?? 0}`).join(',')
+  useEffect(() => {
+    let cancelled = false
+    const tv = continueWatching.filter(i => i.mediaType === 'tv')
+    Promise.all(tv.map(async item => {
+      const d = await getTVDetails(item.id)
+      const n = d ? nextToWatch(item.seasonData, d.seasons) : null
+      return [item.id, n ? t.home.ep(n.season, n.episode) : ''] as const
+    })).then(rows => { if (!cancelled) setNextUp(Object.fromEntries(rows.filter(r => r[1]))) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progressKey, settings.language])
+
+  /* Próximamente — series followed ("Avisarme de nuevos episodios"), being
+     watched, finished, or rated above 8 (item or any season), checked against
+     TMDB's next_episode_to_air. Series only: movies have no such signal. */
+  const watchCandidates = useMemo(() => all.filter(i => {
+    if (i.mediaType !== 'tv') return false
+    if (i.keepWatching || i.status === 'watching' || i.status === 'watched') return true
+    if ((i.userRating ?? 0) > 8) return true
+    const seasonData: Record<string, SeasonRating> = i.seasonData ?? {}
+    return Object.values(seasonData).some(s => (s.rating ?? 0) > 8)
+  }), [all])
 
   useEffect(() => {
     let cancelled = false
     setLoadingArrived(true)
-    const targets = watchCandidates.slice(0, 30)
-    Promise.all(targets.map(async item => {
-      const next = await getTVNextEpisode(item.id)
-      return next ? { item, airDate: next.airDate, seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber } : null
+    Promise.all(watchCandidates.slice(0, 30).map(async item => {
+      const d = await getTVDetails(item.id)
+      return d?.next ? { item, airDate: d.next.airDate, seasonNumber: d.next.seasonNumber, episodeNumber: d.next.episodeNumber } : null
     })).then(results => {
       if (cancelled) return
-      const entries = results.filter((r): r is ArrivedEntry => r !== null)
-        .sort((a, b) => a.airDate.localeCompare(b.airDate))
-      setArrived(entries)
+      setArrived(results.filter((r): r is ArrivedEntry => r !== null).sort((a, b) => a.airDate.localeCompare(b.airDate)))
       setLoadingArrived(false)
     })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchCandidates.map(i => i.id).join(',')])
 
-  /* Based on Your Interests — TMDB recommendations seeded from everything you
-     rated highly or marked watched (movies, series, and anime alike), pooled,
-     de-duped against the library, ranked by how many seeds recommended each
-     title, then split by type below so one category can't drown the others. */
-  const interestSources = useMemo(() => {
-    return all
-      .filter(i => i.status === 'watched' || (i.userRating ?? 0) > 8)
-      .sort((a, b) => (b.userRating ?? 0) - (a.userRating ?? 0))
-      .slice(0, 20)
-  }, [all])
+  /* Según tus intereses — TMDB recommendations seeded from what you rated
+     highly or finished, pooled, minus what's already in your library, ranked
+     by how many seeds recommended each title. */
+  const interestSources = useMemo(() => all
+    .filter(i => i.status === 'watched' || (i.userRating ?? 0) > 8)
+    .sort((a, b) => (b.userRating ?? 0) - (a.userRating ?? 0))
+    .slice(0, 20), [all])
 
   useEffect(() => {
     let cancelled = false
@@ -128,137 +122,103 @@ export default function HomeScreen() {
     Promise.all(interestSources.map(i => getRecommendations(i.mediaType, i.id))).then(lists => {
       if (cancelled) return
       const pool = new Map<number, { result: TMDBResult; count: number }>()
-      for (const list of lists) {
-        for (const r of list) {
-          if (libraryIds.has(r.id)) continue
-          const existing = pool.get(r.id)
-          if (existing) existing.count += 1
-          else pool.set(r.id, { result: r, count: 1 })
-        }
+      for (const list of lists) for (const r of list) {
+        if (libraryIds.has(r.id)) continue
+        const e = pool.get(r.id)
+        if (e) e.count += 1
+        else pool.set(r.id, { result: r, count: 1 })
       }
-      const ranked = Array.from(pool.values())
+      setInterestPool(Array.from(pool.values())
         .sort((a, b) => b.count - a.count || (b.result.vote_average ?? 0) - (a.result.vote_average ?? 0))
-        .map(e => e.result)
-      setInterestPool(ranked)
+        .map(e => e.result))
       setLoadingInterests(false)
     })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interestSources.map(i => i.id).join(',')])
 
-  /* Split the pool by its own media type — a title lands in Anime/Series/Movies
-     based on what it is, not on what category seeded it. */
-  const interestsByType = useMemo(() => {
-    const buckets: Record<LibraryTypeKey, TMDBResult[]> = { series: [], anime: [], movies: [] }
-    for (const r of interestPool) buckets[getLibraryType(r)].push(r)
-    return buckets
-  }, [interestPool])
-
-  const openItem = useCallback((item: LibraryItem) => {
-    openSheet({
-      id: item.id, media_type: item.mediaType, title: item.title, name: item.title,
-      poster_path: item.poster?.startsWith('http') ? null : item.poster,
-      release_date: item.year ? `${item.year}-01-01` : '',
-      first_air_date: item.year ? `${item.year}-01-01` : '',
-      vote_average: parseFloat(item.tmdbRating) || 0,
-    }, item)
-  }, [openSheet])
-
-  const openRecommendation = useCallback((r: TMDBResult) => {
-    openSheet(r, library[r.id] ?? null)
-  }, [openSheet, library])
+  const openItem = useCallback((item: LibraryItem) => openSheet(itemAsResult(item), item), [openSheet])
+  const openRecommendation = useCallback((r: TMDBResult) => openSheet(r, library[r.id] ?? null), [openSheet, library])
 
   return (
-    <div className="h-full relative" role="main" aria-label={t.home.title}>
-      <div className="h-full overflow-y-auto">
-      <div className="flex flex-col gap-7 px-3.5 pt-4" style={{ paddingBottom: 'calc(var(--nav-h) + 24px)' }}>
+    <div className="h-full overflow-y-auto">
+      <div className="flex flex-col" style={{ gap: 22, paddingTop: 16, paddingBottom: 'calc(var(--nav-h) + 24px)' }}>
 
-        {/* ── Watching ── */}
-        <div className="flex flex-col gap-2.5">
-          <SectionLabel label={t.home.watching} accent="var(--watching-dot)" action={
-            continueWatching.length > 4 ? (
-              <button onClick={() => setShowAllWatching(v => !v)}
-                className="font-bold uppercase tracking-wide"
-                style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                {showAllWatching ? t.home.showLess : t.home.allCount(continueWatching.length)}
-              </button>
-            ) : undefined
-          } />
-          {continueWatching.length === 0 ? (
-            <EmptySection text={t.home.emptyWatching} />
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 92px))', columnGap: 12, rowGap: 16 }}>
-              {watchingVisible.map(item => (
-                <PosterCard key={item.id} posterPath={item.poster} title={item.title}
-                  onPress={() => openItem(item)} />
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Viendo */}
+        <section className="flex flex-col" style={{ gap: 10 }}>
+          <SectionHead label={t.home.watching} dot="var(--watching-dot)" />
+          {continueWatching.length === 0
+            ? <EmptySection text={t.home.emptyWatching} />
+            : <Rail label={t.home.railAria(t.home.watching)}>
+                {continueWatching.map(item => (
+                  <PosterCard key={item.id} width={RAIL_TILE} posterPath={item.poster} title={item.title}
+                    meta={nextUp[item.id]} onPress={() => openItem(item)} />
+                ))}
+              </Rail>}
+        </section>
 
-        {/* ── Coming Soon ── */}
-        <div className="flex flex-col gap-2.5">
-          <SectionLabel label={t.home.comingSoon} accent="var(--accent)" />
-          {loadingArrived ? (
-            <LoadingRow text={t.home.checkingEpisodes} />
-          ) : arrived.length === 0 ? (
-            <EmptySection text={t.home.emptyComingSoon} />
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 92px))', columnGap: 12, rowGap: 16 }}>
-              {arrived.map(({ item, airDate, seasonNumber, episodeNumber }) => (
-                <PosterCard key={item.id} posterPath={item.poster} title={item.title}
-                  episodeLabel={`S${seasonNumber} E${episodeNumber} · ${formatAirDate(airDate)}`} onPress={() => openItem(item)} />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ── Based on Your Interests ── */}
-        <div className="flex flex-col gap-5">
-          <SectionLabel label={t.home.interests} accent="#C084FC" />
-          {loadingInterests ? (
-            <LoadingRow text={t.home.findingPicks} />
-          ) : interestPool.length === 0 ? (
-            <EmptySection text={t.home.emptyInterests} />
-          ) : (
-            CATEGORY_ORDER.map(cat => {
-              const items = interestsByType[cat]
-              if (items.length === 0) return null
-              return (
-                <div key={cat} className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <p className="font-bold" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{CATEGORY_LABEL[cat]}</p>
-                    {items.length > 3 && (
-                      <button onClick={() => setOpenCategory(cat)}
-                        className="font-bold uppercase tracking-wide"
-                        style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                        {t.home.allCount(items.length)}
+        {/* Próximamente */}
+        <section className="flex flex-col" style={{ gap: 10 }}>
+          <SectionHead label={t.home.comingSoon} dot="var(--accent)" />
+          {loadingArrived
+            ? <LoadingRow text={t.home.checkingEpisodes} />
+            : arrived.length === 0
+              ? <EmptySection text={t.home.emptyComingSoon} />
+              : <div className="flex flex-col" style={{ gap: 8, padding: '0 16px' }}>
+                  {arrived.map(({ item, airDate, seasonNumber, episodeNumber }) => {
+                    const src = posterUrl(item.poster, 'w92')
+                    return (
+                      <button key={item.id} onClick={() => openItem(item)}
+                        className="grid items-center text-left w-full rounded-[14px] transition-transform active:scale-[0.98]"
+                        style={{ gridTemplateColumns: '44px 1fr auto', gap: 12, minHeight: 60, padding: '8px 12px 8px 8px', background: 'var(--surface-2)', border: '1px solid var(--border-dim)' }}>
+                        <span className="relative block rounded-[8px] overflow-hidden" style={{ width: 44, aspectRatio: '2 / 3', background: 'var(--surface-3)' }}>
+                          {src && <Image src={src} alt="" fill sizes="44px" unoptimized className="object-cover" />}
+                        </span>
+                        <span className="min-w-0">
+                          <b className="block truncate" style={{ fontSize: 14 }}>{item.title}</b>
+                          <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t.home.ep(seasonNumber, episodeNumber)}</span>
+                        </span>
+                        <time dateTime={airDate} className="font-extrabold tabular-nums" style={{ fontSize: 13, color: 'var(--text-2)' }}>{shortDate(airDate, settings.language)}</time>
                       </button>
-                    )}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 92px))', columnGap: 12, rowGap: 16 }}>
-                    {items.slice(0, 3).map(r => (
-                      <PosterCard key={r.id} posterPath={r.poster_path ?? null} title={getTitle(r)}
-                        meta={r.vote_average ? `★ ${formatRating(r.vote_average)}` : undefined}
-                        onPress={() => openRecommendation(r)} />
-                    ))}
-                  </div>
-                </div>
-              )
-            })
-          )}
-        </div>
+                    )
+                  })}
+                </div>}
+        </section>
 
-      </div>
+        {/* Según tus intereses */}
+        <section className="flex flex-col" style={{ gap: 10 }}>
+          <SectionHead label={t.home.interests} dot="#A78BFA" action={interestPool.length > INTEREST_RAIL ? (
+            <button onClick={() => setShowAllInterests(true)} className="font-bold"
+              style={{ fontSize: 13, color: 'var(--text-2)', minHeight: 32, padding: '6px 0' }}>
+              {t.home.seeAll(interestPool.length)}
+            </button>
+          ) : undefined} />
+          {loadingInterests
+            ? <LoadingRow text={t.home.findingPicks} />
+            : interestPool.length === 0
+              ? <EmptySection text={t.home.emptyInterests} />
+              : <Rail label={t.home.railAria(t.home.interests)}>
+                  {interestPool.slice(0, INTEREST_RAIL).map(r => (
+                    <PosterCard key={r.id} width={RAIL_TILE} posterPath={r.poster_path ?? null} title={getTitle(r)}
+                      average={r.vote_average ? Math.round(r.vote_average * 10) / 10 : null}
+                      onPress={() => openRecommendation(r)} />
+                  ))}
+                  {interestPool.length > INTEREST_RAIL && (
+                    <button onClick={() => setShowAllInterests(true)} className="flex flex-col" style={{ width: RAIL_TILE }}>
+                      <span className="w-full rounded-[12px] flex items-center justify-center text-center font-extrabold"
+                        style={{ aspectRatio: '2 / 3', background: 'var(--surface-2)', border: '1px dashed var(--border)', color: 'var(--text-2)', fontSize: 14, lineHeight: 1.3, padding: 8 }}>
+                        {t.home.seeAll(interestPool.length)}
+                      </span>
+                    </button>
+                  )}
+                </Rail>}
+        </section>
       </div>
 
-      {openCategory && (
-        <CategorySheet
-          title={CATEGORY_LABEL[openCategory]}
-          items={interestsByType[openCategory]}
-          onClose={() => setOpenCategory(null)}
-          onSelect={r => { setOpenCategory(null); openRecommendation(r) }}
-        />
+      {showAllInterests && (
+        <CategorySheet title={t.home.interests} items={interestPool}
+          onClose={() => setShowAllInterests(false)}
+          onSelect={r => { setShowAllInterests(false); openRecommendation(r) }} />
       )}
     </div>
   )

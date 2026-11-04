@@ -21,7 +21,7 @@ export interface TMDBResult {
 export interface TMDBProvider {
   provider_id: number; provider_name: string; logo_path: string; display_priority?: number
 }
-export interface TMDBSeason { season_number: number; episode_count: number; name: string }
+export interface TMDBSeason { season_number: number; episode_count: number; name: string; air_date?: string | null }
 export type DecimalRating = number | undefined
 export interface SeasonRating { rating?: DecimalRating; episodes: Record<string, boolean> }
 

@@ -1,16 +1,11 @@
 import type { LibraryItem, SortKey } from './types'
+import { averageScore } from './scores'
 
 // null status sorts last (after watched)
 const STATUS_ORDER: Record<string, number> = { watching: 0, pending: 1, watched: 2 }
 
 function combinedNum(item: LibraryItem): number {
-  const tmdb = parseFloat(item.tmdbRating || '0')
-  if (isNaN(tmdb)) return 0
-  if (item.imdbRating) {
-    const imdb = parseFloat(item.imdbRating)
-    if (!isNaN(imdb) && imdb > 0) return (tmdb + imdb) / 2
-  }
-  return tmdb
+  return averageScore(item) ?? 0
 }
 
 export const SORT_OPTIONS: { key: SortKey; label: string }[] = [

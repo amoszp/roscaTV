@@ -31,7 +31,7 @@ const config: Config = {
         /* Text */
         primary:   '#F7F5FF',
         secondary: '#948DBE',
-        muted:     '#625B87',
+        muted:     '#8C84B8',
 
         /* Aurora Noir status */
         'status-pending-bg':    'rgba(245,158,11,0.18)',

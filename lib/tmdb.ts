@@ -55,23 +55,46 @@ export async function getWatchProviders(mediaType: 'movie'|'tv', id: number, reg
   } catch { return [] }
 }
 
-export async function getTVSeasons(id: number): Promise<TMDBSeason[]> {
-  try {
-    const data = await apiFetch<{ seasons: TMDBSeason[] }>(`/tv/${id}`)
-    return (data.seasons || []).filter(s => s.season_number > 0)
-  } catch { return [] }
+/* One /tv/{id} call gives the seasons, the series status and the next
+   episode; Home and the series sheet both need it, so it is fetched once per
+   title and kept for 10 minutes. */
+export type SeriesStatus = 'airing' | 'ended' | 'canceled' | 'production' | 'planned' | 'unknown'
+export interface NextEpisode { airDate: string; seasonNumber: number; episodeNumber: number }
+export interface TVDetails { seasons: TMDBSeason[]; status: SeriesStatus; next: NextEpisode | null }
+
+interface RawTV {
+  status?: string
+  seasons?: TMDBSeason[]
+  next_episode_to_air?: { air_date?: string; season_number?: number; episode_number?: number } | null
 }
 
-/* Home "Coming Soon" — reads TMDB's next_episode_to_air for a tracked series.
-   Returns the air date plus season/episode number if a new episode is scheduled, else null. */
-export interface NextEpisode { airDate: string; seasonNumber: number; episodeNumber: number }
-export async function getTVNextEpisode(id: number): Promise<NextEpisode | null> {
-  try {
-    const data = await apiFetch<{ next_episode_to_air?: { air_date?: string; season_number?: number; episode_number?: number } | null }>(`/tv/${id}`)
+function seriesStatus(s?: string): SeriesStatus {
+  switch (s) {
+    case 'Returning Series': return 'airing'
+    case 'Ended': return 'ended'
+    case 'Canceled': return 'canceled'
+    case 'In Production': return 'production'
+    case 'Planned': return 'planned'
+    default: return 'unknown'
+  }
+}
+
+const tvCache = new Map<number, { at: number; p: Promise<TVDetails | null> }>()
+const TV_TTL = 10 * 60 * 1000
+
+export function getTVDetails(id: number): Promise<TVDetails | null> {
+  const hit = tvCache.get(id)
+  if (hit && Date.now() - hit.at < TV_TTL) return hit.p
+  const p = apiFetch<RawTV>(`/tv/${id}`).then(data => {
     const n = data.next_episode_to_air
-    if (!n?.air_date) return null
-    return { airDate: n.air_date, seasonNumber: n.season_number ?? 0, episodeNumber: n.episode_number ?? 0 }
-  } catch { return null }
+    return {
+      seasons: (data.seasons || []).filter(s => s.season_number > 0),
+      status: seriesStatus(data.status),
+      next: n?.air_date ? { airDate: n.air_date, seasonNumber: n.season_number ?? 0, episodeNumber: n.episode_number ?? 0 } : null,
+    }
+  }).catch(() => { tvCache.delete(id); return null })
+  tvCache.set(id, { at: Date.now(), p })
+  return p
 }
 
 /* Home "Based on Your Interests" — TMDB's per-title recommendations,
@@ -114,4 +137,15 @@ export async function getTMDBConfig() {
   if (_cfg) return _cfg
   _cfg = await apiFetch('/configuration')
   return _cfg
+}
+
+/* A library item in the shape the sheet opens with. */
+export function itemAsResult(item: { id: number; mediaType: 'movie' | 'tv'; title: string; poster: string | null; year: string; tmdbRating: string }): TMDBResult {
+  return {
+    id: item.id, media_type: item.mediaType, title: item.title, name: item.title,
+    poster_path: item.poster?.startsWith('http') ? null : item.poster,
+    release_date: item.year ? `${item.year}-01-01` : '',
+    first_air_date: item.year ? `${item.year}-01-01` : '',
+    vote_average: parseFloat(item.tmdbRating) || 0,
+  }
 }

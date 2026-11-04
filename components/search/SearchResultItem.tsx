@@ -5,6 +5,7 @@ import type { TMDBResult, Status } from '@/lib/types'
 import { STATUS_STYLES } from '@/lib/statusStyles'
 import { useT } from '@/lib/i18n'
 import MediaTypeIcon from '@/components/ui/MediaTypeIcon'
+import { StarIcon } from '@/components/home/PosterCard'
 
 interface Props { result: TMDBResult; inLibrary: boolean; libStatus: Status|null; onPress:()=>void; onInstantAdd:()=>void }
 export default function SearchResultItem({ result, inLibrary, libStatus, onPress, onInstantAdd }: Props) {
@@ -13,10 +14,10 @@ export default function SearchResultItem({ result, inLibrary, libStatus, onPress
   const posterSrc = posterUrl(result.poster_path, 'w92')
   const type = getLibraryType(result)
   return (
-    <div onClick={onPress} className="flex items-center gap-3.5 mx-3.5 mb-2.5 px-3 py-3 rounded-2xl cursor-pointer transition-all active:scale-[0.98] glass"
+    <div onClick={onPress} className="flex items-center gap-3.5 mx-3.5 mb-2.5 px-3 py-3 rounded-[14px] cursor-pointer transition-all active:scale-[0.98] glass"
       role="button" tabIndex={0}
       aria-label={t.search.resultAria(getTitle(result), TYPE_LABEL[type])} onKeyDown={e=>e.key==='Enter'&&onPress()}>
-      <div className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width:42, height:60, background:'var(--surface-3)' }}>
+      <div className="flex-shrink-0 rounded-[12px] overflow-hidden" style={{ width:42, height:60, background:'var(--surface-3)' }}>
         {posterSrc
           ? <Image src={posterSrc} alt="" width={42} height={60} className="w-full h-full object-cover" unoptimized aria-hidden="true" />
           : <div className="w-full h-full flex items-center justify-center">
@@ -31,17 +32,19 @@ export default function SearchResultItem({ result, inLibrary, libStatus, onPress
           <span style={{ fontSize:10, color:'var(--text-muted)', fontWeight:600 }}>{TYPE_LABEL[type]}</span>
           {result.vote_average && result.vote_average > 0 && (
             <><span style={{ fontSize:10, color:'var(--text-faint)' }}>·</span>
-            <span style={{ fontSize:10, color:'var(--accent)', fontWeight:700 }}>★ {formatRating(result.vote_average)}</span></>
+            <span className="flex items-center gap-0.5" style={{ fontSize:11, color:'var(--text-2)', fontWeight:700 }}><StarIcon />{formatRating(result.vote_average)}</span></>
           )}
           {inLibrary && libStatus && (
-            <span style={{ fontSize:10, color: STATUS_STYLES[libStatus].text, fontWeight:700 }}>✓ {t.status[libStatus]}</span>
+            <span className="flex items-center gap-1" style={{ fontSize:11, color: STATUS_STYLES[libStatus].text, fontWeight:700 }}>
+              <span className="rounded-full" style={{ width:6, height:6, background: STATUS_STYLES[libStatus].dot }} aria-hidden="true" />{t.status[libStatus]}</span>
           )}
         </div>
       </div>
       {!inLibrary && (
         <button onClick={e => { e.stopPropagation(); onInstantAdd() }} aria-label={t.search.addAria(getTitle(result))}
           className="flex-shrink-0 flex items-center justify-center rounded-full font-black transition-transform active:scale-90"
-          style={{ width:34, height:34, background:'var(--accent-grad)', color:'#1A1030', fontSize:19, boxShadow:'var(--glow-accent)' }}>+</button>
+          style={{ width:44, height:44, background:'var(--accent-grad)', color:'#1A1030', boxShadow:'var(--glow-accent)' }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
       )}
     </div>
   )

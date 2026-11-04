@@ -1,7 +1,7 @@
 import type { Status } from './types'
 
 /* Single source of truth for status colours — Aurora Noir palette.
-   Consumed by StatusBadge, MediaCard, SearchResultItem and BottomSheet
+   Consumed by SearchResultItem and the library and sheet status colours
    so all four always match. */
 export interface StatusStyle { bg: string; text: string; dot: string; border: string; label: string }
 

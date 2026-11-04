@@ -5,6 +5,12 @@ import { SERVER_SYNC } from './api'
 
 interface SheetState { result: TMDBResult; item: LibraryItem | null }
 
+/* A short message at the bottom. With an action (e.g. Deshacer) it stays
+   5 s instead of 2.4 s; `alt` adds a second, quieter button. */
+export interface ToastButton { label: string; run?: () => void }
+export interface ToastState { id: number; text: string; action?: ToastButton; alt?: ToastButton }
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
 interface AppState {
   tab: Tab; subTab: SubTab
   setTab: (t: Tab) => void; setSubTab: (t: SubTab) => void
@@ -22,8 +28,9 @@ interface AppState {
   settings: AppSettings
   loadSettings: () => Promise<void>
   updateSettings: (s: Partial<AppSettings>) => Promise<void>
-  toast: string | null
-  showToast: (msg: string) => void
+  toast: ToastState | null
+  showToast: (msg: string, opts?: { action?: ToastButton; alt?: ToastButton }) => void
+  hideToast: () => void
 }
 
 export const useStore = create<AppState>((set, get) => ({
@@ -62,5 +69,11 @@ export const useStore = create<AppState>((set, get) => ({
     await saveSettings(settings); set({ settings })
   },
   toast: null,
-  showToast: (msg) => { set({ toast: msg }); setTimeout(() => set({ toast: null }), 2400) },
+  showToast: (msg, opts) => {
+    const id = Date.now()
+    set({ toast: { id, text: msg, ...opts } })
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { if (get().toast?.id === id) set({ toast: null }) }, opts?.action ? 5000 : 2400)
+  },
+  hideToast: () => { clearTimeout(toastTimer); set({ toast: null }) },
 }))
