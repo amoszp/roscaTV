@@ -84,7 +84,9 @@
 
   /* ── Bottom nav — fixed overlay height, so scrollable content can
      reserve exactly enough bottom padding to clear it ────────── */
-  --nav-h: calc(100px + env(safe-area-inset-bottom,0px));
+  /* Gap under the floating pill: 8px, or just clear of the home indicator */
+  --nav-gap: max(8px, calc(env(safe-area-inset-bottom,0px) - 14px));
+  --nav-h: calc(var(--nav-gap) + 70px); /* gap + 62px pill + 8px above */
 
   /* ── Safe area ────────────────────────────────────────────── */
   --sat: env(safe-area-inset-top,0px);

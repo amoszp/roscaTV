@@ -5,15 +5,18 @@ import type { Tab } from '@/lib/types'
 
 const IDS: Tab[] = ['home', 'series', 'anime', 'movies', 'settings']
 
-/* Floating solid pill just above the home indicator (D-101). Icon-only
-   except the current tab, which grows and shows its label. */
+/* Floating solid pill (D-101), as low as it can go while still floating:
+   8px above the bottom edge, or on phones with a home indicator just
+   clear of it (safe-area inset minus 14px, about 20px on an iPhone), so
+   taps never land on the home-indicator swipe line. Icon-only except the
+   current tab, which grows and shows its label. */
 export default function BottomNav() {
   const { tab, setTab } = useStore()
   const t = useT()
   return (
     <nav aria-label={t.nav.home === 'Inicio' ? 'Secciones' : 'Sections'} style={{
-      position: 'fixed', bottom: 'calc(env(safe-area-inset-bottom,0px) + 10px)', left: '50%', transform: 'translateX(-50%)',
-      zIndex: 10, width: 'calc(100% - 24px)', maxWidth: 406, height: 64,
+      position: 'fixed', bottom: 'var(--nav-gap)', left: '50%', transform: 'translateX(-50%)',
+      zIndex: 10, width: 'calc(100% - 24px)', maxWidth: 406, height: 62,
       display: 'flex', gap: 4, padding: 6, borderRadius: 22,
       background: '#0F0D1E', border: '1px solid var(--border-dim)', boxShadow: '0 10px 30px rgba(0,0,0,0.55)',
     }}>
