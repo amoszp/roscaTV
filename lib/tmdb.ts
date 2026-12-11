@@ -45,14 +45,24 @@ export async function searchMulti(query: string): Promise<TMDBResult[]> {
 }
 
 interface WPResult { flatrate?: TMDBProvider[]; rent?: TMDBProvider[]; buy?: TMDBProvider[]; free?: TMDBProvider[] }
-export async function getWatchProviders(mediaType: 'movie'|'tv', id: number, region: string): Promise<TMDBProvider[]> {
-  try {
-    const data = await apiFetch<{ results: Record<string, WPResult> }>(`/${mediaType}/${id}/watch/providers`)
+
+/* Kept for 10 minutes so switching library tabs or reopening the filter
+   panel doesn't refetch providers for titles already seen this session. */
+const wpCache = new Map<string, { at: number; p: Promise<TMDBProvider[]> }>()
+const WP_TTL = 10 * 60 * 1000
+
+export function getWatchProviders(mediaType: 'movie'|'tv', id: number, region: string): Promise<TMDBProvider[]> {
+  const key = `${mediaType}:${id}:${region}`
+  const hit = wpCache.get(key)
+  if (hit && Date.now() - hit.at < WP_TTL) return hit.p
+  const p = apiFetch<{ results: Record<string, WPResult> }>(`/${mediaType}/${id}/watch/providers`).then(data => {
     const rd = (data.results || {})[region] || {}
     const providers = [...(rd.flatrate || []), ...(rd.free || [])]
     const seen = new Set<number>()
     return providers.filter(p => { if (seen.has(p.provider_id)) return false; seen.add(p.provider_id); return true }).slice(0, 10)
-  } catch { return [] }
+  }).catch(() => { wpCache.delete(key); return [] })
+  wpCache.set(key, { at: Date.now(), p })
+  return p
 }
 
 /* One /tv/{id} call gives the seasons, the series status and the next
